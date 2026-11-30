@@ -247,7 +247,9 @@ export default function App() {
   const handleSaveBatchTransactions = (batchTrxs: Transaction[], shouldPrint: boolean) => {
     if (!batchTrxs || batchTrxs.length === 0) return;
 
-    const updated = [...batchTrxs, ...transactions];
+    // Reverse batch order so newest item (#36) sits at top, followed by #35, #34, then previous #33
+    const orderedForHistory = [...batchTrxs].reverse();
+    const updated = [...orderedForHistory, ...transactions];
     setTransactions(updated);
     saveActiveTransactions(updated);
 

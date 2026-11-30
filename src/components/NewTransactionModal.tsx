@@ -36,6 +36,8 @@ import {
   generateReceiptNumber,
 } from '../utils/formatters';
 
+import { matchesProductSearch } from '../utils/productSearch';
+
 interface NewTransactionModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -195,15 +197,17 @@ export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
     }
   }, [isOpen, initialSellingPrice]);
 
-  // Filter products by active category & query
+  // Total active products in current selected category
+  const categoryProductsCount = useMemo(() => {
+    return products.filter((p) => p.category === activeCategory && p.isActive).length;
+  }, [products, activeCategory]);
+
+  // Filter products by active category & smart search query (supporting "sf", "tsel", "isat", etc.)
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
       const matchCategory = p.category === activeCategory;
-      const matchSearch =
-        p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (p.provider && p.provider.toLowerCase().includes(searchQuery.toLowerCase())) ||
-        (p.code && p.code.toLowerCase().includes(searchQuery.toLowerCase()));
-      return matchCategory && matchSearch && p.isActive;
+      if (!matchCategory || !p.isActive) return false;
+      return matchesProductSearch(p, searchQuery);
     });
   }, [products, activeCategory, searchQuery]);
 
@@ -341,22 +345,16 @@ export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
     // Switch to cart mode so cashier sees the added item
     setTransactionMode('cart');
 
-    // Reset item fields, retain customerName so cashier doesn't re-type it
+    // Automatically clear all upper form item fields after adding to cart (retain customerName)
     setSelectedProductId('');
+    setProductName('');
     setTargetNumber('');
+    setCostPrice(0);
+    setSellingPrice(0);
+    setAdminFee(0);
+    setCashGiven(0);
     setNotes('');
-    if (
-      activeCategory === 'voucher' ||
-      activeCategory === 'pulsa' ||
-      activeCategory === 'kuota_tembak' ||
-      activeCategory === 'aksesoris'
-    ) {
-      setProductName('');
-      setCostPrice(0);
-      setSellingPrice(0);
-      setAdminFee(0);
-      setCashGiven(0);
-    }
+    setIsCostCustomized(false);
   };
 
   const handleRemoveCartItem = (id: string) => {
@@ -378,30 +376,30 @@ export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
     }
   };
 
-  // Save all items in cart (with batch payment)
+  // Save ONLY items explicitly in cartItems (Daftar Belanja)
   const handleSaveAllBatch = (shouldPrint: boolean) => {
-    let finalTrxs = [...cartItems];
-
-    // If cashier also has an un-added item typed in the form, automatically include it
-    if (productName.trim() && (calculatedTotal > 0 || activeCategory === 'tarik_tunai')) {
-      const activeItem = createCurrentItem();
-      if (activeItem) {
-        finalTrxs.push(activeItem);
-      }
-    }
-
-    if (finalTrxs.length === 0) {
+    if (cartItems.length === 0) {
       alert('Keranjang masih kosong. Mohon tambahkan produk terlebih dahulu.');
       return;
     }
 
-    const total = finalTrxs.reduce((sum, t) => sum + t.totalAmount, 0);
-    const batchList = finalTrxs.map((item, idx) => ({
-      ...item,
-      paymentMethod: batchPaymentMethod,
-      cashGiven: idx === 0 ? Math.max(batchCashGiven, total) : item.totalAmount,
-      cashChange: idx === 0 ? Math.max(0, batchCashGiven - total) : 0,
-    }));
+    const nowMs = Date.now();
+    const batchId = 'batch_' + nowMs;
+    const total = cartItems.reduce((sum, t) => sum + t.totalAmount, 0);
+
+    const batchList = cartItems.map((item, idx) => {
+      const itemDate = new Date(nowMs + idx);
+      return {
+        ...item,
+        receiptNumber: generateReceiptNumber(todaySequence + idx),
+        timestamp: itemDate.toISOString(),
+        date: itemDate.toISOString().slice(0, 10),
+        batchId,
+        paymentMethod: batchPaymentMethod,
+        cashGiven: idx === 0 ? Math.max(batchCashGiven, total) : item.totalAmount,
+        cashChange: idx === 0 ? Math.max(0, batchCashGiven - total) : 0,
+      };
+    });
 
     if (onSaveBatchTransactions) {
       onSaveBatchTransactions(batchList, shouldPrint);
@@ -413,6 +411,8 @@ export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
     }
 
     setCartItems([]);
+    setBatchCashGiven(0);
+    setTransactionMode('single');
     onClose();
   };
 
@@ -579,7 +579,7 @@ export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
                 <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                   Pilih Kategori Transaksi
                 </div>
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:overflow-x-auto pb-1 scrollbar-none">
                   {(Object.keys(CATEGORY_INFO) as TransactionCategory[]).map((cat) => {
                     const meta = CATEGORY_INFO[cat];
                     const isActive = activeCategory === cat;
@@ -588,7 +588,7 @@ export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
                         key={cat}
                         type="button"
                         onClick={() => setActiveCategory(cat)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition flex items-center gap-1.5 border cursor-pointer ${
+                        className={`px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 rounded-xl text-xs font-bold shrink-0 whitespace-nowrap transition flex items-center gap-1.5 border cursor-pointer ${
                           isActive
                             ? 'bg-blue-600 text-white border-blue-600 shadow-sm shadow-blue-500/20 ring-2 ring-blue-400 dark:bg-indigo-600 dark:border-indigo-600 dark:shadow-indigo-600/30 dark:ring-indigo-500'
                             : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 hover:border-blue-400 dark:hover:border-indigo-400'
@@ -602,63 +602,90 @@ export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
               </div>
 
               {/* 2. Quick Catalog Picker */}
-              {filteredProducts.length > 0 && (
+              {categoryProductsCount > 0 && (
                 <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/80 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 shrink-0">
                       <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                      <span>Katalog Cepat ({filteredProducts.length} produk tersedia)</span>
+                      <span>
+                        Katalog Cepat ({filteredProducts.length} dari {categoryProductsCount} produk)
+                      </span>
                     </span>
-                    <div className="relative w-44">
-                      <Search className="w-3 h-3 text-slate-400 absolute left-2.5 top-2" />
+                    <div className="relative w-48 sm:w-60">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
                       <input
                         type="text"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="Cari voucher/kuota..."
-                        className="w-full pl-7 pr-2 py-1 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                        placeholder="Cari (cth: sf, tsel, 7gb)..."
+                        className="w-full pl-8 pr-7 py-1 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                       />
+                      {searchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery('')}
+                          className="absolute right-2 top-1.5 p-0.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                          title="Hapus pencarian"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 max-h-36 overflow-y-auto pr-1">
-                    {filteredProducts.map((p) => {
-                      const isSel = selectedProductId === p.id;
-                      const total = (p.sellingPrice || 0) + (p.adminFee || 0);
-                      return (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() => handleSelectProduct(p)}
-                          className={`p-2 rounded-xl text-left border transition text-xs cursor-pointer flex flex-col justify-between ${
-                            isSel
-                              ? 'border-blue-600 bg-blue-50 text-blue-950 ring-2 ring-blue-500 shadow-xs dark:border-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-200 dark:ring-indigo-500'
-                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-blue-400 dark:hover:border-indigo-400'
-                          }`}
-                        >
-                          <div className="font-bold truncate text-slate-900 dark:text-white">
-                            {p.name}
-                          </div>
-                          <div className="flex items-center justify-between text-[11px] mt-1 pt-1 border-t border-slate-100 dark:border-slate-700/60">
-                            <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">
-                              {formatRupiah(total || p.costPrice)}
-                            </span>
-                            {p.stock !== undefined && (
-                              <span
-                                className={`text-[9px] font-semibold px-1 rounded ${
-                                  p.stock <= 3
-                                    ? 'bg-rose-100 text-rose-700'
-                                    : 'text-slate-400'
-                                }`}
-                              >
-                                Sisa {p.stock}
+                  {filteredProducts.length > 0 ? (
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 max-h-36 overflow-y-auto pr-1">
+                      {filteredProducts.map((p) => {
+                        const isSel = selectedProductId === p.id;
+                        const total = (p.sellingPrice || 0) + (p.adminFee || 0);
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => handleSelectProduct(p)}
+                            className={`p-2 rounded-xl text-left border transition text-xs cursor-pointer flex flex-col justify-between ${
+                              isSel
+                                ? 'border-blue-600 bg-blue-50 text-blue-950 ring-2 ring-blue-500 shadow-xs dark:border-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-200 dark:ring-indigo-500'
+                                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-blue-400 dark:hover:border-indigo-400'
+                            }`}
+                          >
+                            <div className="font-bold truncate text-slate-900 dark:text-white">
+                              {p.name}
+                            </div>
+                            <div className="flex items-center justify-between text-[11px] mt-1 pt-1 border-t border-slate-100 dark:border-slate-700/60">
+                              <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">
+                                {formatRupiah(total || p.costPrice)}
                               </span>
-                            )}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
+                              {p.stock !== undefined && (
+                                <span
+                                  className={`text-[9px] font-semibold px-1 rounded ${
+                                    p.stock <= 3
+                                      ? 'bg-rose-100 text-rose-700'
+                                      : 'text-slate-400'
+                                  }`}
+                                >
+                                  Sisa {p.stock}
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="py-4 px-3 text-center rounded-xl bg-white/70 dark:bg-slate-900/40 border border-dashed border-slate-200 dark:border-slate-700 flex flex-col items-center justify-center gap-1">
+                      <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                        Tidak ada template yang cocok dengan "{searchQuery}"
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        className="text-[11px] font-bold text-blue-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                      >
+                        Reset Pencarian / Tampilkan Semua ({categoryProductsCount} produk)
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1067,7 +1094,7 @@ export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
                 </div>
 
                 {/* Categories */}
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:overflow-x-auto pb-1 scrollbar-none">
                   {(Object.keys(CATEGORY_INFO) as TransactionCategory[]).map((cat) => {
                     const meta = CATEGORY_INFO[cat];
                     const isActive = activeCategory === cat;
@@ -1076,7 +1103,7 @@ export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
                         key={cat}
                         type="button"
                         onClick={() => setActiveCategory(cat)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition flex items-center gap-1.5 border cursor-pointer ${
+                        className={`px-3 py-2 sm:py-1.5 min-h-[38px] sm:min-h-0 rounded-xl text-xs font-bold shrink-0 whitespace-nowrap transition flex items-center gap-1.5 border cursor-pointer ${
                           isActive
                             ? 'bg-blue-600 text-white border-blue-600 ring-2 ring-blue-400/50 shadow-xs dark:bg-indigo-600 dark:border-indigo-600 dark:ring-indigo-500'
                             : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-blue-400 dark:hover:border-indigo-400'
@@ -1089,44 +1116,72 @@ export const NewTransactionModal: React.FC<NewTransactionModalProps> = ({
                 </div>
 
                 {/* Quick Catalog */}
-                {filteredProducts.length > 0 && (
+                {categoryProductsCount > 0 && (
                   <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1 shrink-0">
                         <Sparkles className="w-3 h-3 text-amber-500" />
-                        <span>Katalog ({filteredProducts.length})</span>
+                        <span>Katalog ({filteredProducts.length} dari {categoryProductsCount})</span>
                       </span>
-                      <input
-                        type="text"
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="Cari..."
-                        className="w-36 px-2 py-0.5 text-xs rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800"
-                      />
-                    </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-32 overflow-y-auto">
-                      {filteredProducts.map((p) => {
-                        const isSel = selectedProductId === p.id;
-                        const total = (p.sellingPrice || 0) + (p.adminFee || 0);
-                        return (
+                      <div className="relative w-40 sm:w-48">
+                        <Search className="w-3 h-3 text-slate-400 absolute left-2 top-1.5" />
+                        <input
+                          type="text"
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          placeholder="Cari (sf, tsel)..."
+                          className="w-full pl-6 pr-6 py-0.5 text-xs rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+                        />
+                        {searchQuery && (
                           <button
-                            key={p.id}
                             type="button"
-                            onClick={() => handleSelectProduct(p)}
-                            className={`p-1.5 rounded-lg text-left border text-xs cursor-pointer ${
-                              isSel
-                                ? 'border-indigo-600 bg-indigo-50 dark:bg-indigo-950/70 text-indigo-900 font-bold'
-                                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800'
-                            }`}
+                            onClick={() => setSearchQuery('')}
+                            className="absolute right-1.5 top-1 p-0.5 text-slate-400 hover:text-slate-600 cursor-pointer"
                           >
-                            <div className="truncate text-[11px]">{p.name}</div>
-                            <div className="font-mono font-bold text-[10px] text-indigo-600">
-                              {formatRupiah(total || p.costPrice)}
-                            </div>
+                            <X className="w-2.5 h-2.5" />
                           </button>
-                        );
-                      })}
+                        )}
+                      </div>
                     </div>
+
+                    {filteredProducts.length > 0 ? (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-32 overflow-y-auto">
+                        {filteredProducts.map((p) => {
+                          const isSel = selectedProductId === p.id;
+                          const total = (p.sellingPrice || 0) + (p.adminFee || 0);
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() => handleSelectProduct(p)}
+                              className={`p-1.5 rounded-lg text-left border text-xs cursor-pointer ${
+                                isSel
+                                  ? 'border-blue-600 bg-blue-50 text-blue-900 font-bold ring-1 ring-blue-500 dark:border-indigo-600 dark:bg-indigo-950/70 dark:text-indigo-200'
+                                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-blue-400'
+                              }`}
+                            >
+                              <div className="truncate text-[11px]">{p.name}</div>
+                              <div className="font-mono font-bold text-[10px] text-blue-600 dark:text-indigo-400">
+                                {formatRupiah(total || p.costPrice)}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="py-2.5 px-2 text-center rounded-lg bg-white/60 dark:bg-slate-900/40 border border-dashed border-slate-200 dark:border-slate-700">
+                        <p className="text-[11px] text-slate-500">
+                          Tidak ada produk cocok dengan "{searchQuery}"
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery('')}
+                          className="text-[10px] font-bold text-blue-600 dark:text-indigo-400 hover:underline mt-0.5 cursor-pointer"
+                        >
+                          Reset Pencarian
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
 
