@@ -5,6 +5,9 @@ on:
   push:
     branches: [main, master]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -59,3 +62,20 @@ jobs:
         with:
           name: virgio-celluler-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Siapkan nama file APK
+        run: cp android/app/build/outputs/apk/debug/app-debug.apk virgio-celluler.apk
+
+      - name: Publish APK ke GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-build-${{ github.run_number }}
+          name: Virgio Celluler APK — Build ${{ github.run_number }}
+          body: |
+            APK debug Virgio Celluler dari commit ${{ github.sha }}.
+            Unduh file `virgio-celluler.apk` di bawah — bisa diunduh siapa saja tanpa perlu login GitHub.
+          files: virgio-celluler.apk
+          fail_on_unmatched_files: true
+          make_latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
