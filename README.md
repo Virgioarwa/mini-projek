@@ -146,14 +146,25 @@ npm run lint     # Periksa TypeScript (tsc --noEmit)
 
 ## 📦 Membuat APK Android
 
-APK dibuat otomatis oleh GitHub Actions (`.github/workflows/build-apk.yml`):
+APK dibuat otomatis oleh GitHub Actions (`.github/workflows/build-apk.yml`)
+dan diterbitkan ke **GitHub Releases**, jadi bisa diunduh siapa saja
+tanpa perlu login GitHub:
+
+1. Buka halaman **Releases** repositori ini, atau langsung ke
+   [rilis terbaru](https://github.com/Virgioarwa/mini-projek/releases/latest).
+2. Unduh file `virgio-celluler.apk` dari rilis terbaru.
+
+Untuk membuat build baru:
 
 1. Buka tab **Actions** di repositori ini.
 2. Pilih workflow **Build APK**.
 3. Klik **Run workflow** (workflow juga berjalan otomatis setiap push
    ke `main` / `master`).
-4. Setelah selesai, unduh artefaknya: **virgio-celluler-debug-apk**
-   (`app-debug.apk`).
+4. Setelah selesai, APK terbaru muncul sebagai Release baru
+   (`apk-build-<nomor-build>`). Sebagai cadangan, APK yang sama juga
+   tersimpan sebagai artifact **virgio-celluler-debug-apk** di halaman
+   run workflow tersebut — artifact ini hanya bisa diunduh setelah
+   login GitHub dan kedaluwarsa setelah 90 hari.
 
 Detail aplikasi Android:
 
