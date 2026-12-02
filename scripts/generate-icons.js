@@ -29,7 +29,7 @@ async function generate() {
     .toFile(path.resolve('public/apple-touch-icon.png'));
   console.log('Created public/apple-touch-icon.png');
 
-  // pwa-maskable-512x512.png (padded by 15% with solid dark background for Android squircle safe-zone)
+  // pwa-maskable-512x512.png (padded by 15% with solid emerald background for Android squircle safe-zone)
   const innerIcon = await sharp(svgBuffer)
     .resize(410, 410)
     .toBuffer();
@@ -39,7 +39,7 @@ async function generate() {
       width: 512,
       height: 512,
       channels: 4,
-      background: { r: 15, g: 23, b: 42, alpha: 1 }, // slate-900
+      background: { r: 5, g: 150, b: 105, alpha: 1 }, // emerald-600, sama dengan latar logo
     },
   })
     .composite([{ input: innerIcon, top: 51, left: 51 }])
